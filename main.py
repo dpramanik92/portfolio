@@ -1,20 +1,43 @@
-import matplotlib
-matplotlib.use("agg") 
-import matplotlib.pyplot as plt
+from flask import Flask, session, render_template, request, jsonify, redirect, url_for
+from flask_session import Session
+import os
+import json
+import shutil
+from datetime import timedelta
+from app.routes import routes
 
-if __name__ == "__main__":
+def create_app():
+    """Create and configure the Flask application."""
+    app = Flask(__name__, 
+                template_folder='app/templates',
+                static_folder='app/static')
+    
+    # App configuration
+    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-here')
+    app.config['SESSION_TYPE'] = 'filesystem'
+    app.config['SESSION_PERMANENT'] = False
+    app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=24)
 
-    from handlers.report import Report
-    r = Report()
-    r.generate_report()
+    # Register Blueprints
+    app.register_blueprint(routes)
 
-    # from handlers.analytics import Analytics
-    # ann = Analytics()
-    # ann.load_portfolio_file('.//files/myportfolio.csv')
-    # ann.load_data()
-    # ann.load_benchmark('^NSEI')
-    # print(ann.data)
+    
+    return app
 
+# Create the application instance
+app = create_app()
 
+if __name__ == '__main__':
+    print("=" * 50)
+    print("STARTING FINANCE APPLICATION")
+    print("=" * 50)
+    
+    if app is None:
+        print("Failed to create app!")
+        exit(1)
+    
+    print("App created successfully, starting server...")
+    port = int(os.environ.get('PORT', 5200))
+    app.run(host='0.0.0.0', port=port, debug=True)
     
 

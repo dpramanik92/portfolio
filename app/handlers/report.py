@@ -25,15 +25,34 @@ class Report:
         merger.close()
 
     def generate_report(self):
-        from handlers.macro import Macros
-        from handlers.benchmark import BenchMark
+        from app.handlers.macro import Macros
+        from app.handlers.benchmark import BenchMark
+        from app.handlers.analytics import Analytics
+        from app.handlers.portfolio import Portfolio
+
         # from report import Report
 
-        m = Macros()
-        m.plot_macros()
-        m.plot_macro_compare()
+        mac = Macros(window=1000)
+
+        # Macros panel
+        macros_data = mac.prepare_macros_data(terms=('US 10Y', 'US 3m'))
+        mac.plot_macros(macros_data)
+
+        # Comparison panel
+        compare_data = mac.prepare_macro_compare_data(period=60, shift_days_past=10, momentum_scale=(4, 12))
+        mac.plot_macro_compare(compare_data)
+
+        # m = Macros()
+        # m.plot_macros()
+        # m.plot_macro_compare()
+
         bm = BenchMark()
-        bm.plot_metrics()   
+        bm.plot_metrics()
+        port = Portfolio()
+        port.load_portfolio_file('.//files/myportfolio.csv')
+        port.load_data()
+        ann = Analytics(port)
+        ann.plot_analytics()
 
         self.merge_pdfs()
         

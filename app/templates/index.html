@@ -1,0 +1,827 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <!-- Add Stocks Form -->
+    <div class="row justify-content-center">
+        <div class="col-md-12">
+            <form action="/add_stock" method="POST">
+                <div class="input-group mb-3">
+                    <input type="text" class="form-control" name="search" placeholder="Search for stocks, portfolios, or assets..." aria-label="Search" aria-describedby="add-stocks-button">
+                    
+                    <!-- Input field for ticker name -->
+                    <input type="text" class="form-control" name="ticker" placeholder="Ticker (e.g., AAPL, MSFT)" style="max-width: 200px;" aria-label="Ticker name" required>
+                    
+                    <!-- Input field for number of stocks -->
+                    <input type="number" class="form-control" name="quantity" placeholder="Number of stocks" min="1" max="10000" style="max-width: 200px;" aria-label="Number of stocks" required>
+                    
+                    <button class="btn btn-primary" type="submit" id="add-stocks-button">
+                        <i class="fas fa-plus"></i> Add Stocks
+                    </button>
+                </div>
+            </form>
+            <!-- Portfolio management buttons in a single row -->
+            <div class="mt-2 d-flex gap-2">
+                <button type="button" class="btn btn-info btn-sm" data-bs-toggle="modal" data-bs-target="#loadPortfolioModal">
+                    <i class="fas fa-folder-open"></i> Load Portfolio
+                </button>
+                {% if portfolio is not none and not portfolio.empty %}
+                <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#savePortfolioModal">
+                    <i class="fas fa-save"></i> Save Portfolio
+                </button>
+                <form action="/clear_portfolio" method="POST" style="display: inline;">
+                    <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Are you sure you want to clear the entire portfolio?')">
+                        <i class="fas fa-trash"></i> Clear Portfolio
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Display Messages -->
+    {% if message %}
+        <div class="row justify-content-center mt-3">
+            <div class="col-md-8">
+                <div class="alert alert-info">{{ message }}</div>
+            </div>
+        </div>
+    {% endif %}
+
+    <!-- Display Current Portfolio -->
+    {% if portfolio is not none and not portfolio.empty %}
+        <div class="row justify-content-center mt-4">
+            <div class="col-md-12">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3>Current Portfolio</h3>
+                </div>
+                
+                <!-- Portfolio composition chart -->
+                <div class="row">
+                    <!-- Donut Chart - Left Side -->
+                    <div class="col-md-6">
+                        <div class="card">
+                            <div class="card-header">
+                                <h5>Portfolio Composition</h5>
+                            </div>
+                            <div class="card-body">
+                                <canvas id="portfolioChart" width="300" height="300"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Portfolio Summary - Right Side -->
+                    <div class="col-md-6">
+                        <div class="card h-100">
+                            <div class="card-header">
+                                <h5><i class="fas fa-chart-line me-2"></i>Portfolio Performance</h5>
+                            </div>
+                            <div class="card-body d-flex flex-column justify-content-center">
+                                {% if 'Values' in portfolio.columns %}
+                                    <!-- Total Portfolio Value -->
+                                    <div class="portfolio-stat mb-4">
+                                        <h2 class="display-4 text-success mb-1">₹{{ "%.2f"|format(portfolio['Values'].sum()) }}</h2>
+                                        <p class="text-muted mb-0">Total Portfolio Value</p>
+                                    </div>
+                                    
+                                    {% if 'day chg' in portfolio.columns %}
+                                    <!-- Daily Change -->
+                                    {% set total_day_change = portfolio['day chg'].sum() %}
+                                    {% set total_current_value = portfolio['Values'].sum() %}
+                                    {% set total_previous_value = total_current_value - total_day_change %}
+                                    {% set day_change_percent = (total_day_change / total_previous_value * 100) if total_previous_value != 0 else 0 %}
+                                    
+                                    <div class="portfolio-stat mb-4">
+                                        <div class="d-flex align-items-center">
+                                            {% if total_day_change >= 0 %}
+                                                <h3 class="text-success mb-0 me-2">
+                                                    <i class="fas fa-arrow-up"></i> +₹{{ "%.2f"|format(total_day_change) }}
+                                                </h3>
+                                                <span class="badge bg-success fs-6">+{{ "%.2f"|format(day_change_percent) }}%</span>
+                                            {% else %}
+                                                <h3 class="text-danger mb-0 me-2">
+                                                    <i class="fas fa-arrow-down"></i> -₹{{ "%.2f"|format(total_day_change|abs) }}
+                                                </h3>
+                                                <span class="badge bg-danger fs-6">{{ "%.2f"|format(day_change_percent) }}%</span>
+                                            {% endif %}
+                                        </div>
+                                        <p class="text-muted mb-0">Today's Change</p>
+                                    </div>
+                                    {% endif %}
+                                    
+                                    {% if 'year chg' in portfolio.columns %}
+                                    <!-- Annual Return -->
+                                    {% set total_year_change = portfolio['year chg'].sum() %}
+                                    {% set total_year_value = portfolio['Values'].sum() - total_year_change %}
+                                    {% set year_change_percent = (total_year_change / total_year_value * 100) if total_year_value != 0 else 0 %}
+                                    
+                                    <div class="portfolio-stat">
+                                        <div class="d-flex align-items-center">
+                                            {% if total_year_change >= 0 %}
+                                                <h4 class="text-success mb-0 me-2">
+                                                    <i class="fas fa-chart-line"></i> +₹{{ "%.2f"|format(total_year_change) }}
+                                                </h4>
+                                                <span class="badge bg-success">+{{ "%.2f"|format(year_change_percent) }}%</span>
+                                            {% else %}
+                                                <h4 class="text-danger mb-0 me-2">
+                                                    <i class="fas fa-chart-line-down"></i> -₹{{ "%.2f"|format(total_year_change|abs) }}
+                                                </h4>
+                                                <span class="badge bg-danger">{{ "%.2f"|format(year_change_percent) }}%</span>
+                                            {% endif %}
+                                        </div>
+                                        <p class="text-muted mb-0">Annual Return</p>
+                                    </div>
+                                    {% endif %}
+                                {% else %}
+                                    <div class="text-center">
+                                        <i class="fas fa-chart-pie fa-3x text-muted mb-3"></i>
+                                        <h5 class="text-muted">No portfolio data available</h5>
+                                        <p class="text-muted">Add stocks to see performance metrics</p>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Individual Stock Cards -->
+                <div class="row mt-4">
+                    <div class="col-12">
+                        <h4 class="mb-3">Individual Holdings</h4>
+                    </div>
+                    {% if 'Values' in portfolio.columns %}
+                        {% set total_value = portfolio['Values'].sum() %}
+                    {% else %}
+                        {% set total_value = 1 %}
+                    {% endif %}
+                    
+                    {% for index, row in portfolio.iterrows() %}
+                        <div class="col-12 mb-3">
+                            <div class="card stock-card">
+                                <div class="card-body d-flex align-items-center justify-content-between">
+                                    <!-- Stock Info Section -->
+                                    <div class="d-flex align-items-center">
+                                        <div class="stock-icon me-3">
+                                            <i class="fas fa-chart-line fa-2x text-primary"></i>
+                                        </div>
+                                        <div>
+                                            <h5 class="card-title stock-ticker mb-0">{{ row['Ticker'] }}</h5>
+                                            <span class="stock-quantity text-success fw-bold">{{ row['Quantity'] }} shares</span>
+                                            <small class="text-muted d-block">Added: 
+                                                {% if 'Date_Added' in row and row['Date_Added'] %}
+                                                    {{ row['Date_Added'][:10] }}
+                                                {% else %}
+                                                    Unknown date
+                                                {% endif %}
+                                            </small>
+                                        </div>
+                                    </div>
+
+                                    <!-- Price Section -->
+                                    {% if 'Price' in portfolio.columns %}
+                                    <div class="text-center">
+                                        <div class="fw-bold">₹{{ "%.2f"|format(row['Price']) }}</div>
+                                        <small class="text-muted">per share</small>
+                                    </div>
+                                    {% endif %}
+                                    
+                                    <!-- Daily Change Section -->
+                                    {% if '1 day' in portfolio.columns %}
+                                    <div class="text-center">
+                                        {% if row['1 day'] >= 0 %}
+                                            <span class="badge bg-success">
+                                                <i class="fas fa-arrow-up"></i> {{ "%.2f"|format(row['1 day'] * 100) }}%
+                                            </span>
+                                        {% else %}
+                                            <span class="badge bg-danger">
+                                                <i class="fas fa-arrow-down"></i> {{ "%.2f"|format((row['1 day'] * 100)|abs) }}%
+                                            </span>
+                                        {% endif %}
+                                        <small class="text-muted d-block">Daily Change</small>
+                                    </div>
+                                    {% endif %}
+
+                                    <!-- Total Value Section -->
+                                    {% if 'Values' in portfolio.columns %}
+                                    <div class="text-center">
+                                        <div class="fw-bold text-success">₹{{ "%.2f"|format(row['Values']) }}</div>
+                                        <small class="text-muted">Total Value</small>
+                                    </div>
+                                    {% endif %}
+
+                                    <!-- Daily Value Change Section -->
+                                    {% if 'day chg' in portfolio.columns %}
+                                    <div class="text-center">
+                                        {% if row['day chg'] >= 0 %}
+                                            <span class="text-success fw-bold">
+                                                <i class="fas fa-arrow-up"></i> ₹{{ "%.2f"|format(row['day chg']) }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-danger fw-bold">
+                                                <i class="fas fa-arrow-down"></i> ₹{{ "%.2f"|format(row['day chg']|abs) }}
+                                            </span>
+                                        {% endif %}
+                                        <small class="text-muted d-block">Daily P&L</small>
+                                    </div>
+                                    {% endif %}
+
+                                    <!-- Portfolio Weight Section -->
+                                    {% if 'Comp' in portfolio.columns %}
+                                    <div class="text-center">
+                                        <span class="badge bg-primary fs-6">
+                                            {{ "%.1f"|format(row['Comp'] * 100) }}%
+                                        </span>
+                                        <small class="text-muted d-block">Weight</small>
+                                    </div>
+                                    {% endif %}
+                                    
+                                    <!-- Action Buttons Section -->
+                                    <div class="d-flex gap-1">
+                                        <!-- Add 1 Stock Button -->
+                                        <form action="/add_one_stock" method="POST" style="display: inline;">
+                                            <input type="hidden" name="ticker" value="{{ row['Ticker'] }}">
+                                            <button type="submit" class="btn btn-success btn-sm" title="Add 1 share">
+                                                <i class="fas fa-plus"></i>
+                                            </button>
+                                        </form>
+                                        
+                                        <!-- Remove 1 Stock Button -->
+                                        <form action="/remove_one_stock" method="POST" style="display: inline;">
+                                            <input type="hidden" name="ticker" value="{{ row['Ticker'] }}">
+                                            <button type="submit" class="btn btn-warning btn-sm" title="Remove 1 share" {% if row['Quantity'] <= 1 %}disabled{% endif %}>
+                                                <i class="fas fa-minus"></i>
+                                            </button>
+                                        </form>
+                                        
+                                        <!-- Clear All Stocks Button -->
+                                        <form action="/clear_stock" method="POST" style="display: inline;">
+                                            <input type="hidden" name="ticker" value="{{ row['Ticker'] }}">
+                                            <button type="submit" class="btn btn-danger btn-sm" title="Remove all shares" onclick="return confirm('Are you sure you want to remove all {{ row['Ticker'] }} shares?')">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                    
+    {% else %}
+        <div class="row justify-content-center mt-4">
+            <div class="col-md-8">
+                <div class="alert alert-secondary text-center">
+                    <h5>No stocks in portfolio yet</h5>
+                    <p>Add your first stock using the form above!</p>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>
+
+<!-- Fix the Load Portfolio Modal -->
+<div class="modal fade" id="loadPortfolioModal" tabindex="-1" aria-labelledby="loadPortfolioModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="loadPortfolioModalLabel">
+                    <i class="fas fa-folder-open me-2"></i>Load Saved Portfolio
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Added enctype for file upload -->
+                <form action="/load_portfolio" method="POST" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label for="portfolioSelect" class="form-label">Select a saved portfolio (server):</label>
+                        <select class="form-select" id="portfolioSelect" name="portfolio_name">
+                            <option value="">Choose a portfolio...</option>
+                            <!-- Options populated by backend -->
+                        </select>
+                    </div>
+
+                    <!-- New local file chooser -->
+                    <div class="mb-3">
+                        <label class="form-label">Or load from a local file:</label>
+                        <input type="file" class="form-control" name="portfolio_file" id="portfolioFileUpload" accept=".csv,.json">
+                        <div class="form-text">
+                            Choose a CSV or JSON file exported earlier.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle"></i>
+                            Loading replaces the current portfolio. Save first if needed.
+                        </small>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-info">
+                            <i class="fas fa-folder-open"></i> Load Portfolio
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Optional: clear dropdown if a file is chosen, and vice versa
+document.getElementById('portfolioFileUpload')?.addEventListener('change', e => {
+    if (e.target.files.length) {
+        const sel = document.getElementById('portfolioSelect');
+        if (sel) sel.value = '';
+    }
+});
+document.getElementById('portfolioSelect')?.addEventListener('change', e => {
+    if (e.target.value) {
+        const f = document.getElementById('portfolioFileUpload');
+        if (f) f.value = '';
+    }
+});
+</script>
+
+<!-- Save Portfolio Modal -->
+<div class="modal fade" id="savePortfolioModal" tabindex="-1" aria-labelledby="savePortfolioModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="savePortfolioModalLabel">
+          <i class="fas fa-save me-2"></i>Save Portfolio
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <form action="/save_portfolio_csv" method="POST">
+          <div class="mb-3">
+            <label for="portfolio_name" class="form-label">Portfolio Name</label>
+            <input type="text" class="form-control" name="portfolio_name" id="portfolio_name" placeholder="My Portfolio" required>
+            <div class="form-text">
+              <i class="fas fa-info-circle"></i> Choose a descriptive name for your portfolio file.
+            </div>
+          </div>
+          
+          <div class="mb-3">
+            <label class="form-label">Save Location</label>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="save_location" id="saveServer" value="server" checked>
+              <label class="form-check-label" for="saveServer">
+                Save to server (can be loaded later)
+              </label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="save_location" id="saveLocal" value="local">
+              <label class="form-check-label" for="saveLocal">
+                Download to my device
+              </label>
+            </div>
+          </div>
+          
+          <div class="mb-3">
+            <label class="form-label">File Format</label>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="file_format" id="formatCSV" value="csv" checked>
+              <label class="form-check-label" for="formatCSV">
+                CSV (compatible with Excel)
+              </label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="file_format" id="formatJSON" value="json">
+              <label class="form-check-label" for="formatJSON">
+                JSON (includes all data)
+              </label>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Columns to Include</label>
+            <div class="d-flex flex-wrap gap-2">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="columns" value="Price" id="colPrice" checked>
+                <label class="form-check-label" for="colPrice">Price</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="columns" value="Values" id="colValues" checked>
+                <label class="form-check-label" for="colValues">Values</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="columns" value="day chg" id="colDayChg" checked>
+                <label class="form-check-label" for="colDayChg">Day Change</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="columns" value="1 day" id="col1Day" checked>
+                <label class="form-check-label" for="col1Day">1 Day %</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="columns" value="Comp" id="colComp" checked>
+                <label class="form-check-label" for="colComp">Composition %</label>
+              </div>
+            </div>
+          </div>
+          
+          <div class="mb-3">
+            <small class="text-muted">
+              <i class="fas fa-info-circle"></i>
+              Save your portfolio to load it later or share with others.
+            </small>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success">
+              <i class="fas fa-save"></i> Save Portfolio
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Save Portfolio Success Modal -->
+<div class="modal fade" id="saveSuccessModal" tabindex="-1" aria-labelledby="saveSuccessModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h6 class="modal-title" id="saveSuccessModalLabel">
+                    <i class="fas fa-check-circle me-2"></i>Portfolio Saved Successfully
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center">
+                <div class="mb-3">
+                    <i class="fas fa-file-csv fa-3x text-success mb-3"></i>
+                    <h5>Your portfolio has been saved!</h5>
+                    <p class="mb-3" id="savedFileName">Portfolio saved successfully.</p>
+                </div>
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2"></i>
+                    The CSV file has been downloaded to your default Downloads folder and can be opened with Excel or any spreadsheet application.
+                </div>
+            </div>
+            <div class="modal-footer justify-content-center">
+                <button type="button" class="btn btn-success" data-bs-dismiss="modal">
+                    <i class="fas fa-thumbs-up"></i> Got it!
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Chart.js Data Labels Plugin -->
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+
+<!-- Font Awesome for icons -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+<!-- JavaScript for the donut chart -->
+{% if portfolio is not none and not portfolio.empty %}
+<script>
+    // Portfolio data from Flask - using Values for composition
+    const portfolioData = {
+        labels: [{% for index, row in portfolio.iterrows() %}'{{ row["Ticker"] }}'{% if not loop.last %},{% endif %}{% endfor %}],
+        datasets: [{
+            {% if 'Values' in portfolio.columns %}
+            data: [{% for index, row in portfolio.iterrows() %}{{ row["Values"] }}{% if not loop.last %},{% endif %}{% endfor %}],
+            {% else %}
+            data: [{% for index, row in portfolio.iterrows() %}{{ row["Quantity"] }}{% if not loop.last %},{% endif %}{% endfor %}],
+            {% endif %}
+            backgroundColor: [
+                '#1f77b4',  // Blue
+                '#aec7e8',  // Light blue
+                '#2ca02c',  // Green
+                '#98df8a',  // Light green
+                '#7f7f7f',  // Gray
+                '#c7c7c7',  // Light gray
+                '#17becf',  // Cyan
+                '#9edae5',  // Light cyan
+                '#ff7f0e',  // Orange
+                '#ffbb78'   // Light orange
+            ],
+            borderWidth: 2,
+            borderColor: '#fff'
+        }]
+    };
+
+    // Chart configuration
+    const config = {
+        type: 'doughnut',
+        data: portfolioData,
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: false // Remove the legend
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                            const val = context.parsed;
+                            const pct = ((val / total) * 100).toFixed(1);
+                            return context.label + ': ₹' + indianFormat(val.toFixed(2)) + ' (' + pct + '%)';
+                        }
+                    }
+                },
+                datalabels: {
+                    color: '#333',
+                    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                    borderColor: '#333',
+                    borderWidth: 1,
+                    borderRadius: 4,
+                    padding: {
+                        top: 6,
+                        bottom: 6,
+                        left: 8,
+                        right: 8
+                    },
+                    font: {
+                        weight: 'bold',
+                        size: 11
+                    },
+                    formatter: function(value, context) {
+                        const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                        const percentage = ((value / total) * 100);
+                        const ticker = context.chart.data.labels[context.dataIndex];
+                        
+                        // Always show ticker name and percentage
+                        return ticker + '\n' + percentage.toFixed(1) + '%';
+                    },
+                    display: true, // Always display all labels
+                    align: 'end',
+                    anchor: 'end',
+                    offset: 20,
+                    textAlign: 'center',
+                    clip: false // Allow labels outside chart area
+                }
+            },
+            cutout: '60%', // This makes it a donut chart
+            elements: {
+                arc: {
+                    borderWidth: 2,
+                    radius: '40%'
+                }
+            },
+            layout: {
+                padding: 100 // Large padding to accommodate external labels
+            }
+        },
+        plugins: [ChartDataLabels] // Register the plugin
+    };
+
+    // Create the chart
+    const ctx = document.getElementById('portfolioChart').getContext('2d');
+    const portfolioChart = new Chart(ctx, config);
+</script>
+{% endif %}
+
+<script>
+    // Indian number formatting helper
+    function indianFormat(num) {
+        if (num === null || num === undefined) return '';
+        const parts = num.toString().split('.');
+        let intPart = parts[0].replace(/[^0-9\-]/g,'');
+        const decPart = parts[1] ? parts[1].slice(0,2) : '';
+        const neg = intPart.startsWith('-') ? '-' : '';
+        if (neg) intPart = intPart.slice(1);
+        if (intPart.length > 3) {
+            const last3 = intPart.slice(-3);
+            let rest = intPart.slice(0, -3);
+            rest = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+            intPart = rest + ',' + last3;
+        }
+        return neg + intPart + (decPart ? '.' + decPart : '');
+    }
+
+    // Format all currency text nodes beginning with ₹
+    function applyIndianCurrencyFormatting(root=document) {
+        const walker = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT, null, false);
+        const targets = [];
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (!node.nodeValue) continue;
+            if (node.nodeValue.includes('₹')) targets.push(node);
+        }
+        targets.forEach(t => {
+            t.nodeValue = t.nodeValue.replace(/₹\s*([+-]?\d[\d,]*\.?\d*)/g, (m, numStr) => {
+                const raw = numStr.replace(/,/g,'');
+                const formatted = indianFormat(raw);
+                return '₹' + formatted;
+            });
+        });
+    }
+
+    // Hook after load (and after dynamic chart code runs)
+    document.addEventListener('DOMContentLoaded', () => {
+        applyIndianCurrencyFormatting();
+    });
+
+    // Also expose for re-use if DOM updates dynamically
+    window.applyIndianCurrencyFormatting = applyIndianCurrencyFormatting;
+
+    // Auto-generate filename preview
+    document.getElementById('portfolioName')?.addEventListener('input', function(e) {
+        const name = e.target.value;
+        const safe_name = name.replace(/[^a-zA-Z0-9\s\-_]/g, '_').replace(/\s+/g, '_');
+        const timestamp = new Date().toISOString().slice(0,19).replace(/[-:]/g, '').replace('T', '_');
+        const preview = `${safe_name}_${timestamp}.csv`;
+        
+        // Update help text to show filename preview
+        const helpText = e.target.nextElementSibling;
+        if (name.trim()) {
+            helpText.innerHTML = `<i class="fas fa-info-circle"></i> File will be saved as: <code>${preview}</code>`;
+        } else {
+            helpText.innerHTML = `<i class="fas fa-info-circle"></i> Choose a descriptive name for your portfolio file.`;
+        }
+    });
+    
+    // File upload validation
+    document.getElementById('portfolioFile')?.addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (file) {
+            const validTypes = ['text/csv', 'application/json'];
+            const validExtensions = ['.csv', '.json'];
+            
+            if (!validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))) {
+                alert('Please select a valid CSV or JSON portfolio file.');
+                e.target.value = '';
+            } else if (file.size > 5 * 1024 * 1024) { // 5MB limit
+                alert('File size should be less than 5MB.');
+                e.target.value = '';
+            }
+        }
+    });
+    
+    // Show column count based on selection
+    document.querySelectorAll('input[name="columns"]').forEach(checkbox => {
+        checkbox.addEventListener('change', function() {
+            const checkedCount = document.querySelectorAll('input[name="columns"]:checked').length;
+            const helpText = document.querySelector('.alert-info small');
+            if (helpText) {
+                helpText.textContent = `CSV will include ${checkedCount} columns. Compatible with Excel, Google Sheets, and other spreadsheet applications.`;
+            }
+        });
+    });
+</script>
+
+<style>
+    .card {
+        height: 100%;
+    }
+    
+    .card-body {
+        height: 550px; /* Increased height for better label visibility */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+    
+    #portfolioChart {
+        max-height: 500px; /* Increased max height */
+        max-width: 500px;  /* Increased max width */
+    }
+
+    /* Portfolio Performance Card Styles */
+    .portfolio-stat {
+        text-align: center;
+        border-bottom: 1px solid #f0f0f0;
+        padding-bottom: 1rem;
+    }
+
+    .portfolio-stat:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+
+    .portfolio-stat .display-4 {
+        font-weight: bold;
+        font-size: 2.5rem;
+    }
+
+    .portfolio-stat h3 {
+        font-size: 1.5rem;
+    }
+
+    .portfolio-stat h4 {
+        font-size: 1.25rem;
+    }
+
+    .portfolio-stat .badge {
+        font-size: 0.9rem;
+        padding: 0.5rem 1rem;
+    }
+
+    /* Stock Card Styles */
+    .stock-card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border: 1px solid #dee2e6;
+    }
+
+    .stock-card:hover {
+        transform: translateX(5px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+
+    .stock-card .card-body {
+        height: auto;
+        padding: 1.5rem;
+        min-height: 80px;
+    }
+
+    .stock-ticker {
+        font-weight: bold;
+        color: #1e3d59;
+        font-size: 1.25rem;
+    }
+
+    .stock-quantity {
+        font-size: 1.1em;
+    }
+
+    .stock-icon {
+        color: #1f77b4;
+    }
+
+    /* Make all sections equal width and aligned */
+    .stock-card .card-body > div {
+        min-width: 120px;
+    }
+
+    /* Action buttons styling */
+    .stock-card .d-flex.gap-1 {
+        min-width: auto;
+    }
+
+    .stock-card .btn {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.875rem;
+    }
+
+    /* Portfolio Summary Styles */
+    .card.border-primary {
+        border-width: 2px;
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 1200px) {
+        .card-body {
+            height: 450px;
+        }
+        
+        #portfolioChart {
+            max-height: 400px;
+            max-width: 400px;
+        }
+        
+        .stock-card .card-body {
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        
+        .stock-card .card-body > div {
+            min-width: 100px;
+        }
+    }
+
+    @media (max-width: 768px) {
+        .card-body {
+            height: 400px;
+        }
+        
+        #portfolioChart {
+            max-height: 350px;
+            max-width: 350px;
+        }
+        
+        /* Stack chart and performance summary vertically on mobile */
+        .portfolio-stat .display-4 {
+            font-size: 2rem;
+        }
+        
+        .stock-card .card-body {
+            flex-direction: column;
+            text-align: center;
+            padding: 1rem;
+            gap: 1rem;
+        }
+        
+        .stock-card .card-body > div {
+            min-width: auto;
+            width: 100%;
+        }
+        
+        .stock-card .d-flex.gap-1 {
+            justify-content: center;
+        }
+    }
+</style>
+{% endblock %}

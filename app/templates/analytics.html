@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+/* Match macro.html card header style */
+.card-header {
+    background:#f8f9fc;
+    border-bottom:1px solid #e3e6f0;
+}
+.card-header .section-title {
+    font-size:1.40rem; /* was 0.70rem, doubled */
+    letter-spacing:0.08rem;
+    font-weight:700;
+    /* text-transform:uppercase; */
+    color:#000000;
+    margin:0;
+}
+</style>
+<div class="container-fluid mt-4">
+    <h2 class="text-center text-primary mb-4">Portfolio Analytics</h2>
+
+    <!-- Top: VaR Backtest / Risk Metrics -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="section-title">Risk Metrics (VaR Backtest)</h6>
+                </div>
+                <div class="card-body">
+                    <div style="height:320px;">
+                        <canvas id="riskMetricsChart"></canvas>
+                    </div>
+                    <div class="text-center small mt-2">
+                        <span class="mr-3"><i class="fas fa-circle" style="color:#1f77b4;"></i> Daily Return</span>
+                        <span class="mr-3"><i class="fas fa-circle text-dark"></i> VaR (99%)</span>
+                        <span class="mr-3"><i class="fas fa-circle text-danger"></i> Breach</span>
+                    </div>
+                    <div class="text-center mt-2 small font-weight-bold">
+                        Current VaR (99%): ₹{{ "%.2f"|format(backtest_data.current_var) }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Middle: Benchmarking -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="section-title">Benchmarking</h6>
+                </div>
+                <div class="card-body">
+                    <div style="height:340px;">
+                        <canvas id="benchmarkChart"></canvas>
+                    </div>
+                    <div class="row mt-3 small">
+                        <div class="col-md-6">
+                            <strong>Portfolio:</strong>
+                            Return: {{ "%.1f"|format(metrics_port["Annualized Return (%)"]|float) }}% |
+                            Vol: {{ "%.1f"|format(metrics_port["Volatility (%)"]|float) }}% |
+                            Sharpe: {{ "%.2f"|format(metrics_port["Sharpe Ratio"]|float) }}
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Benchmark:</strong>
+                            Return: {{ "%.1f"|format(metrics_bm["Annualized Return (%)"]|float) }}% |
+                            Vol: {{ "%.1f"|format(metrics_bm["Volatility (%)"]|float) }}% |
+                            Sharpe: {{ "%.2f"|format(metrics_bm["Sharpe Ratio"]|float) }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom: Drawdowns -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                    <h6 class="section-title mb-0">Drawdowns</h6>
+                    <span class="badge badge-danger" id="maxDDBadge">Max: {{ "%.2f"|format(drawdowns_data.max_dd) }}%</span>
+                </div>
+                <div class="card-body position-relative">
+                    <div style="height:320px; position:relative;">
+                        <canvas id="drawdownsChart"></canvas>
+                        <div id="currentDDOverlay" style="position:absolute; top:8px; right:12px; font-size:12px; color:#d62728; font-weight:600;"></div>
+                    </div>
+                    <div class="text-center small mt-3">
+                        <span class="text-danger font-weight-bold">Maximum Drawdown: {{ "%.2f"|format(drawdowns_data.max_dd) }}%</span>
+                        |
+                        <span class="text-danger" id="currentDrawdownText">Current Drawdown: --%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1"></script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Colors
+    const C = {
+        navy: '#1f77b4',
+        grey: '#7f7f7f',
+        red: '#d62728',
+        redFill: 'rgba(214,39,40,0.30)'
+    };
+
+    // ===== Risk Metrics (VaR Backtest) =====
+    const bt = {{ backtest_data|tojson }};
+    const btDates = bt.dates || [];
+    const btReturns = bt.returns || [];
+    const btVaR = bt.var || [];
+    const btBreaches = bt.breaches || [];
+    if (btDates.length && btReturns.length) {
+        const breachSeries = btReturns.map((v,i) => btBreaches[i] !== null ? v : null);
+        new Chart(document.getElementById('riskMetricsChart').getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: btDates,
+                datasets: [
+                    { label:'Daily Return', data: btReturns, borderColor: C.navy, borderWidth:1.5, pointRadius:0, tension:0 },
+                    { label:'VaR (99%)', data: btVaR, borderColor:'#000', borderWidth:1.2, pointRadius:0, tension:0 },
+                    { label:'-VaR (99%)', data: btVaR.map(v => v !== null ? -v : null), borderColor:'#000', borderWidth:1.2, pointRadius:0, tension:0 },
+                    {
+                        label:'Breaches',
+                        data: breachSeries,
+                        borderColor:'#ff0000',
+                        backgroundColor:'transparent',
+                        pointStyle:'cross',
+                        pointRadius:8,
+                        pointHoverRadius:9,
+                        pointBorderWidth:2,
+                        pointBackgroundColor:'transparent',
+                        showLine:false
+                    }
+                ]
+            },
+            options: {
+                responsive:true,
+                maintainAspectRatio:false,
+                plugins:{ legend:{ display:false }},
+                scales:{
+                    x:{ type:'time', time:{ parser:'yyyy-MM-dd', unit:'month', tooltipFormat:'yyyy-MM-dd' }, grid:{ display:false }},
+                    y:{ grid:{ color:'rgba(0,0,0,0.1)' } }
+                }
+            }
+        });
+    }
+
+    // ===== Benchmarking =====
+    const ts = {{ time_series_data|tojson }};
+    const tsDates = ts.dates || [];
+    const portVals = ts.portfolio || [];
+    const benchVals = ts.benchmark || [];
+    if (tsDates.length && portVals.length) {
+        new Chart(document.getElementById('benchmarkChart').getContext('2d'), {
+            type:'line',
+            data:{
+                labels: tsDates,
+                datasets:[
+                    { label:'Portfolio', data: portVals.map(v=>v/100000), borderColor:C.navy, borderWidth:2, pointRadius:0, tension:0 },
+                    { label:'Benchmark', data: benchVals.map(v=>v/100000), borderColor:C.grey, borderDash:[5,5], borderWidth:2, pointRadius:0, tension:0 }
+                ]
+            },
+            options:{
+                responsive:true,
+                maintainAspectRatio:false,
+                plugins:{ legend:{ display:true, position:'top' } },
+                scales:{
+                    x:{ type:'time', time:{ parser:'yyyy-MM-dd', unit:'month', tooltipFormat:'yyyy-MM-dd' }, grid:{ display:false }},
+                    y:{ title:{ display:true, text:'Total (INR in lacs)' }, grid:{ color:'rgba(0,0,0,0.1)' } }
+                }
+            }
+        });
+    }
+
+    // ===== Drawdowns =====
+    const dd = {{ drawdowns_data|tojson }};
+    const ddDates = dd.dates || [];
+    const ddVals = dd.values || [];
+    const maxDD = dd.max_dd;
+    const maxDDDate = dd.max_dd_date;
+    const currentDD = ddVals.length ? ddVals[ddVals.length - 1] : null;
+    if (currentDD !== null) {
+        const txt = `Current Drawdown: ${currentDD.toFixed(2)}%`;
+        const elTxt = document.getElementById('currentDrawdownText');
+        if (elTxt) elTxt.textContent = txt;
+        const overlay = document.getElementById('currentDDOverlay');
+        if (overlay) overlay.textContent = txt;
+    }
+
+    if (ddDates.length && ddVals.length) {
+        const maxDDIndex = ddDates.findIndex(d => d === maxDDDate);
+
+        const maxDDLabelPlugin = {
+            id: 'maxDDLabel',
+            afterDatasetsDraw(chart) {
+                if (maxDDIndex < 0) return;
+                const meta = chart.getDatasetMeta(0);
+                const pointEl = meta.data[maxDDIndex];
+                if (!pointEl) return;
+                const { ctx } = chart;
+                ctx.save();
+                ctx.fillStyle = '#d62728';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                // Draw the max drawdown value slightly left of the point
+                ctx.fillText(`${maxDD.toFixed(2)}%`, pointEl.x - 8, pointEl.y);
+                ctx.restore();
+            }
+        };
+
+        new Chart(document.getElementById('drawdownsChart').getContext('2d'), {
+            type:'line',
+            data:{
+                labels: ddDates,
+                datasets:[
+                    {
+                        label:'Drawdowns (%)',
+                        data: ddVals,
+                        borderColor:C.red,
+                        backgroundColor:C.redFill,
+                        borderWidth:2,
+                        pointRadius:0,
+                        tension:0,
+                        fill:true
+                    },
+                    {
+                        label:'Max Drawdown',
+                        data: ddDates.map(d=> d===maxDDDate ? maxDD : null),
+                        borderColor:C.red,
+                        backgroundColor:C.red,
+                        pointRadius:5,
+                        showLine:false
+                    }
+                ]
+            },
+            options:{
+                responsive:true,
+                maintainAspectRatio:false,
+                plugins:{
+                    legend:{ display:false },
+                    tooltip:{
+                        callbacks:{
+                            label: c => `Drawdown: ${c.parsed.y.toFixed(2)}%`
+                        }
+                    }
+                },
+                scales:{
+                    x:{ type:'time', time:{ parser:'yyyy-MM-dd', unit:'month', tooltipFormat:'yyyy-MM-dd' }, grid:{ display:false }},
+                    y:{ ticks:{ callback:v=> v + '%' }, grid:{ color:'rgba(0,0,0,0.1)' } }
+                }
+            },
+            plugins:[maxDDLabelPlugin]
+        });
+    }
+});
+</script>
+{% endblock %}

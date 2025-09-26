@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Custom hover effect for the navigation links */
+        .nav-link:hover {
+            background-color: #495057; /* Darker gray for hover */
+            color: #ffffff; /* Keep text white */
+        }
+
+        /* Fixed banner styling */
+        .custom-banner {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            width: 100%;
+            height: 100px;
+            background-color: var(--banner-color, #0b1fbcc4);
+            z-index: 1030; /* Above other content */
+            display: flex;
+            align-items: center;
+            padding-left: 300px;
+            padding-right: 20px;
+        }
+
+        .banner-logo {
+            height: 80px;
+            position: absolute;
+            left: 150px;
+            top: 10px;
+        }
+
+        /* Fixed sidebar navigation */
+        .sidebar-nav {
+            position: fixed;
+            top: 100px; /* Below the banner */
+            left: 0;
+            width: 250px;
+            height: calc(100vh - 100px); /* Full height minus banner */
+            overflow-y: auto;
+            z-index: 1020;
+        }
+
+        /* Main content area */
+        .main-content {
+            margin-left: 250px; /* Space for sidebar */
+            margin-top: 100px; /* Space for banner */
+            min-height: calc(100vh - 100px);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            .custom-banner {
+                padding-left: 20px;
+                height: 80px;
+            }
+            
+            .banner-logo {
+                height: 60px;
+                left: 20px;
+                top: 10px;
+            }
+            
+            .custom-banner h1 {
+                font-size: 1.5rem;
+                margin-left: 80px;
+            }
+            
+            .sidebar-nav {
+                top: 80px;
+                height: calc(100vh - 80px);
+            }
+            
+            .main-content {
+                margin-top: 80px;
+            }
+        }
+
+        @media (max-width: 576px) {
+            .sidebar-nav {
+                transform: translateX(-100%);
+                transition: transform 0.3s ease;
+            }
+            
+            .sidebar-nav.show {
+                transform: translateX(0);
+            }
+            
+            .main-content {
+                margin-left: 0;
+            }
+            
+            .custom-banner {
+                padding-left: 60px;
+            }
+            
+            .custom-banner h1 {
+                font-size: 1.2rem;
+                margin-left: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Fixed Banner -->
+    <div class="custom-banner text-white">
+        <img src="/static/images/finan.png" alt="Logo" class="banner-logo">
+        <h1>Welcome to the Portfolio Manager</h1>
+    </div>
+
+    <!-- Fixed Sidebar Navigation -->
+    <nav class="bg-dark text-white p-3 sidebar-nav">
+        <ul class="nav flex-column">
+            <li class="nav-item">
+                <a class="nav-link text-white" href="/">
+                    <i class="fas fa-plus me-2"></i>Create
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link text-white" href="/analytics">
+                    <i class="fas fa-chart-bar me-2"></i>Analytics
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link text-white" href="/macro">
+                    <i class="fas fa-chart-line me-2"></i>Market
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link text-white" href="/global">
+                    <i class="fas fa-globe me-2"></i>Global
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link text-white" href="/aboutus">
+                    <i class="fas fa-info-circle me-2"></i>About Us
+                </a>
+            </li>
+        </ul>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="container-fluid p-4">
+            {% block content %}
+            {% endblock %}
+        </div>
+    </div>
+
+    <!-- Mobile Menu Toggle (for very small screens) -->
+    <button class="btn btn-primary d-sm-none position-fixed" style="top: 20px; left: 10px; z-index: 1040;" type="button" onclick="toggleSidebar()">
+        <i class="fas fa-bars"></i>
+    </button>
+
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Mobile sidebar toggle script -->
+    <script>
+        function toggleSidebar() {
+            const sidebar = document.querySelector('.sidebar-nav');
+            sidebar.classList.toggle('show');
+        }
+
+        // Close sidebar when clicking outside on mobile
+        document.addEventListener('click', function(event) {
+            const sidebar = document.querySelector('.sidebar-nav');
+            const toggleBtn = document.querySelector('.btn.d-sm-none');
+            
+            if (window.innerWidth <= 576 && 
+                !sidebar.contains(event.target) && 
+                !toggleBtn.contains(event.target)) {
+                sidebar.classList.remove('show');
+            }
+        });
+    </script>
+</body>
+</html>

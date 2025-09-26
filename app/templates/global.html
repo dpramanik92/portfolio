@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container">
+  <style>
+    .ts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; overflow: hidden; }
+    /* Time-series wrappers (doubled height) */
+    .chart { position: relative; height: 300px; }
+    /* Square scatter wrappers */
+    .chart-sq { position: relative; width: 100%; aspect-ratio: 1 / 1; }
+    /* Make canvas fill its wrapper */
+    .card canvas { display: block; width: 100% !important; height: 100% !important; }
+    @media (max-width: 768px) {
+      .ts-grid, .grid { grid-template-columns: 1fr; }
+      .chart { height: 280px; }
+      /* square remains square due to aspect-ratio */
+    }
+  </style>
+
+  <!-- 2 columns x 3 rows time-series -->
+  <div class="ts-grid">
+    <div class="card"><h4>10Y-3m Term Spread</h4><div class="chart"><canvas id="termSpreadChart"></canvas></div></div>
+    <div class="card"><h4>US 10Y & 3m</h4><div class="chart"><canvas id="usRatesChart"></canvas></div></div>
+    <div class="card"><h4>S&P 500</h4><div class="chart"><canvas id="sp500Chart"></canvas></div></div>
+    <div class="card"><h4>Dollar Index</h4><div class="chart"><canvas id="dollarChart"></canvas></div></div>
+    <div class="card"><h4>Commodity Index</h4><div class="chart"><canvas id="commChart"></canvas></div></div>
+    <div class="card"><h4>Gold</h4><div class="chart"><canvas id="goldChart"></canvas></div></div>
+  </div>
+
+  <!-- Momentum and Risk-Return (square) -->
+  <div class="grid" style="margin-top:24px;">
+    <div class="card"><h4>Momentum</h4><div class="chart-sq"><canvas id="momentumChart"></canvas></div></div>
+    <div class="card"><h4>Risk-Return</h4><div class="chart-sq"><canvas id="riskReturnChart"></canvas></div></div>
+  </div>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    // Data from server (calculations already done)
+    const macros = {{ macros | tojson }};
+    const compare = {{ compare | tojson }};
+
+    // Utility: common line options
+    const gridGrey = { color: 'rgba(128,128,128,0.2)' };
+    const basicTimeOpts = {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: gridGrey, ticks: { maxTicksLimit: 8 } },
+        y: { grid: gridGrey, ticks: { maxTicksLimit: 6 } }
+      },
+      plugins: { legend: { display: true } },
+      elements: { point: { radius: 0 } }
+    };
+
+    // Build simple line chart
+    function makeLineChart(canvasId, labels, datasets) {
+      const ctx = document.getElementById(canvasId).getContext('2d');
+      new Chart(ctx, { type: 'line', data: { labels, datasets }, options: basicTimeOpts });
+    }
+
+    // Single series
+    makeLineChart('termSpreadChart',
+      macros.term_spread.labels,
+      [{ label: 'Term Spread', data: macros.term_spread.values, borderColor: '#0d6efd', borderWidth: 2, fill: false }]);
+
+    makeLineChart('sp500Chart',
+      macros.sp500.labels,
+      [{ label: 'S&P 500', data: macros.sp500.values, borderColor: '#198754', borderWidth: 2, fill: false }]);
+
+    makeLineChart('dollarChart',
+      macros.dollar.labels,
+      [{ label: 'Dollar', data: macros.dollar.values, borderColor: '#6f42c1', borderWidth: 2, fill: false }]);
+
+    makeLineChart('commChart',
+      macros.comm.labels,
+      [{ label: 'Commodity', data: macros.comm.values, borderColor: '#fd7e14', borderWidth: 2, fill: false }]);
+
+    makeLineChart('goldChart',
+      macros.gold.labels,
+      [{ label: 'Gold', data: macros.gold.values, borderColor: '#ccac00', borderWidth: 2, fill: false }]);
+
+    // Dual series (aligned labels)
+    makeLineChart('usRatesChart',
+      macros.us_rates.labels,
+      [
+        { label: 'US 10Y', data: macros.us_rates.us10y, borderColor: '#20c997', borderWidth: 2, fill: false },
+        { label: 'US 3m', data: macros.us_rates.us3m, borderColor: '#dc3545', borderWidth: 2, fill: false }
+      ]
+    );
+
+    // Scatter plugins
+    const ArrowsPlugin = {
+      id: 'arrowsPlugin',
+      afterDatasetsDraw(chart) {
+        const cfg = chart.options.plugins?.linkPairs;
+        if (!cfg || chart.canvas.id !== cfg.canvasId) return;
+        const { pastData, currData, colorByPoint, zeroLines } = cfg;
+        const ctx = chart.ctx, xScale = chart.scales.x, yScale = chart.scales.y;
+
+        if (zeroLines) {
+          ctx.save();
+          ctx.strokeStyle = '#000';
+          ctx.lineWidth = 1;
+          const y0 = yScale.getPixelForValue(0);
+          ctx.beginPath(); ctx.moveTo(xScale.left, y0); ctx.lineTo(xScale.right, y0); ctx.stroke();
+          const x0 = xScale.getPixelForValue(0);
+          ctx.beginPath(); ctx.moveTo(x0, yScale.top); ctx.lineTo(x0, yScale.bottom); ctx.stroke();
+          ctx.restore();
+        }
+
+        const n = Math.min(pastData.length, currData.length);
+        for (let i = 0; i < n; i++) {
+          const p = pastData[i], c = currData[i];
+          const x1 = xScale.getPixelForValue(p.x), y1 = yScale.getPixelForValue(p.y);
+          const x2 = xScale.getPixelForValue(c.x), y2 = yScale.getPixelForValue(c.y);
+          ctx.save();
+          ctx.strokeStyle = colorByPoint ? colorByPoint[i] : '#666';
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          const ang = Math.atan2(y2 - y1, x2 - x1), size = 6;
+          ctx.beginPath();
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - size * Math.cos(ang - Math.PI / 6), y2 - size * Math.sin(ang - Math.PI / 6));
+          ctx.lineTo(x2 - size * Math.cos(ang + Math.PI / 6), y2 - size * Math.sin(ang + Math.PI / 6));
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      }
+    };
+
+    const PointLabelsPlugin = {
+      id: 'pointLabels',
+      afterDatasetsDraw(chart) {
+        const cfg = chart.options.plugins?.pointLabels;
+        if (!cfg || chart.canvas.id !== cfg.canvasId) return;
+        const labels = cfg.labels || [];
+        const dsIndex = cfg.datasetIndex ?? 1; // label the 'Current' dataset by default
+        const meta = chart.getDatasetMeta(dsIndex);
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.font = (cfg.font || '10px sans-serif');
+        ctx.fillStyle = (cfg.color || '#333');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const offX = cfg.offsetX ?? 6, offY = cfg.offsetY ?? 0;
+        meta.data.forEach((el, i) => {
+          const t = labels[i];
+          if (!t || !el) return;
+          ctx.fillText(t, el.x + offX, el.y + offY);
+        });
+        ctx.restore();
+      }
+    };
+
+    Chart.register(ArrowsPlugin, PointLabelsPlugin);
+
+    // Momentum scatter (square)
+    (function () {
+      const ctx = document.getElementById('momentumChart').getContext('2d');
+      const past = compare.momentum.past.points;
+      const curr = compare.momentum.current.points;
+      const labels = compare.momentum.current.labels;
+      const colors = compare.momentum.current.colors;
+
+      new Chart(ctx, {
+        type: 'scatter',
+        data: {
+          datasets: [
+            { label: 'Past', data: past, pointStyle: 'cross', borderColor: colors, backgroundColor: colors, pointRadius: 5 },
+            { label: 'Current', data: curr, borderColor: colors, backgroundColor: colors, pointRadius: 5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },  // hide legend
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const i = ctx.dataIndex, lab = labels[i] || '';
+                  return `${lab}: (${ctx.parsed.x.toFixed(2)}, ${ctx.parsed.y.toFixed(2)})`;
+                }
+              }
+            },
+            linkPairs: {
+              canvasId: 'momentumChart',
+              pastData: past,
+              currData: curr,
+              colorByPoint: colors,
+              zeroLines: true
+            },
+            pointLabels: {
+              canvasId: 'momentumChart',
+              labels: labels,
+              datasetIndex: 1,  // label Current
+              offsetX: 6,
+              offsetY: 0,
+              font: '10px sans-serif',
+              color: '#111'
+            }
+          },
+          scales: {
+            x: { grid: gridGrey, title: { display: true, text: '3 month (Annualized) % (scaled)' } },
+            y: { grid: gridGrey, title: { display: true, text: '1 month (Annualized) % (scaled)' } }
+          }
+        }
+      });
+    })();
+
+    // Risk-return scatter (square)
+    (function () {
+      const ctx = document.getElementById('riskReturnChart').getContext('2d');
+      const past = compare.risk_return.past.points;
+      const curr = compare.risk_return.current.points;
+      const labels = compare.risk_return.current.labels;
+      const colors = compare.risk_return.current.colors;
+
+      new Chart(ctx, {
+        type: 'scatter',
+        data: {
+          datasets: [
+            { label: 'Past', data: past, pointStyle: 'cross', borderColor: colors, backgroundColor: colors, pointRadius: 5 },
+            { label: 'Current', data: curr, borderColor: colors, backgroundColor: colors, pointRadius: 5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },  // hide legend
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const i = ctx.dataIndex, lab = labels[i] || '';
+                  return `${lab}: vol ${ctx.parsed.x.toFixed(2)}%, ret ${ctx.parsed.y.toFixed(2)}%`;
+                }
+              }
+            },
+            linkPairs: {
+              canvasId: 'riskReturnChart',
+              pastData: past,
+              currData: curr,
+              colorByPoint: colors,
+              zeroLines: true
+            },
+            pointLabels: {
+              canvasId: 'riskReturnChart',
+              labels: labels,
+              datasetIndex: 1,  // label Current
+              offsetX: 6,
+              offsetY: 0,
+              font: '10px sans-serif',
+              color: '#111'
+            }
+          },
+          scales: {
+            x: { grid: gridGrey, title: { display: true, text: '3m Annualized Vol %' } },
+            y: { grid: gridGrey, title: { display: true, text: '3m Annualized Ret %' } }
+          }
+        }
+      });
+    })();
+  </script>
+</div>
+{% endblock %}

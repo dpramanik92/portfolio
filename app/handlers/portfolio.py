@@ -33,7 +33,8 @@ class Portfolio:
     
         
         return cov/var,resid_std  
-        
+    def load_portfolio_session(self,portfolio):
+        self.portfolio = portfolio    
     def load_portfolio_file(self,filename):
         self.portfolio = pd.read_csv(filename)
     
@@ -75,9 +76,6 @@ class Portfolio:
         initial_value = self.data['Total'][0]
         self.bm_data['Val'] = self.bm_data['Close']/self.bm_data['Close'][0]*initial_value
         
-
-            
-            
 
     def load_benchmark(self,bm):
         self.bm = bm

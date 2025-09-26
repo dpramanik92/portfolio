@@ -1,0 +1,1109 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h2 class="mb-0">
+                    <i class="fas fa-chart-line me-2"></i>Market Analysis & Benchmark Performance
+                </h2>
+                <button type="button" class="btn btn-primary" id="refreshButton" onclick="refreshData()">
+                    <i class="fas fa-sync-alt me-2"></i>Refresh Data
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {% if bm_data %}
+    <!-- Moving Averages Chart Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-line me-2"></i>
+                        Moving Averages Analysis
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <div style="position: relative; height: 400px;">
+                                <canvas id="movingAveragesChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Momentum Chart Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-bar me-2"></i>
+                        Momentum Analysis (1M vs 3M)
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% if bm_data and bm_data.get('momentum_1M') and bm_data.get('momentum_3M') %}
+                        <div class="row mb-4">
+                            <div class="col-12">
+                                <div style="position: relative; height: 400px;">
+                                    <canvas id="momentumChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-warning">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            Momentum data is not available. 
+                            <br>
+                            Debug info: 
+                            <br>bm_data exists: {{ 'Yes' if bm_data else 'No' }}
+                            <br>momentum_1M exists: {{ 'Yes' if bm_data.get('momentum_1M') else 'No' }}
+                            <br>momentum_3M exists: {{ 'Yes' if bm_data.get('momentum_3M') else 'No' }}
+                            <br>bm_data keys: {{ bm_data.keys() | list if bm_data else 'None' }}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Returns Chart Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-area me-2"></i>
+                        Returns Analysis
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% if bm_data and bm_data.get('ret') %}
+                        <div class="row mb-4">
+                            <div class="col-12">
+                                <div style="position: relative; height: 400px;">
+                                    <canvas id="returnsChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-warning">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            Returns data is not available. 
+                            <br>
+                            Debug info: 
+                            <br>bm_data exists: {{ 'Yes' if bm_data else 'No' }}
+                            <br>ret exists: {{ 'Yes' if bm_data.get('ret') else 'No' }}
+                            {% if bm_data.get('ret') %}
+                                <br>ret type: {{ bm_data.get('ret').__class__.__name__ }}
+                                <br>ret length: {{ bm_data.get('ret')|length if bm_data.get('ret') is iterable else 'Not iterable' }}
+                                <br>ret sample: {{ bm_data.get('ret')[:5] if bm_data.get('ret') is iterable else bm_data.get('ret') }}
+                            {% endif %}
+                            <br>Available keys: {{ bm_data.keys() | list if bm_data else 'None' }}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Benchmark Drawdown Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-area me-2"></i>
+                        Benchmark Drawdown Analysis
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% if bm_drawdowns %}
+                        <!-- Drawdown Chart -->
+                        <div class="row mb-4">
+                            <div class="col-12">
+                                <div style="position: relative; height: 400px;">
+                                    <canvas id="drawdownChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-warning">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            Benchmark drawdown data is not available. Please try again later.
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Include Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        
+        {% if bm_data and bm_data.get('ma_20_dates') and bm_data.get('ma_20_values') %}
+        // Moving Averages Chart
+        function createMovingAveragesChart() {
+            const ma20Dates = [
+                {% for date in bm_data.get('ma_20_dates', []) %}
+                    '{{ date }}'{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            const ma20Values = [
+                {% for value in bm_data.get('ma_20_values', []) %}
+                    {{ value }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            const ma60Values = [
+                {% for value in bm_data.get('ma_60_values', []) %}
+                    {{ value }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            const priceValues = [
+                {% for value in bm_data.get('price_values', []) %}
+                    {{ value }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+
+            // Function to convert date to quarter format
+            function dateToQuarter(dateString) {
+                const date = new Date(dateString);
+                const year = date.getFullYear();
+                const month = date.getMonth() + 1;
+                
+                let quarter;
+                if (month <= 3) quarter = 'Q1';
+                else if (month <= 6) quarter = 'Q2';
+                else if (month <= 9) quarter = 'Q3';
+                else quarter = 'Q4';
+                
+                return `${year} ${quarter}`;
+            }
+
+            const maData = {
+                labels: ma20Dates,
+                datasets: [
+                    {
+                        label: 'Nifty 50',
+                        data: priceValues,
+                        borderColor: '#007bff',
+                        backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 1
+                    },
+                    {
+                        label: '1M MA',
+                        data: ma20Values,
+                        borderColor: '#28a745',
+                        backgroundColor: 'rgba(40, 167, 69, 0.1)',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    },
+                    {
+                        label: '3M MA',
+                        data: ma60Values,
+                        borderColor: '#dc3545',
+                        backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    }
+                ]
+            };
+
+            const maConfig = {
+                type: 'line',
+                data: maData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Price vs Moving Averages (MA 20 & MA 60)',
+                            font: {
+                                size: 18
+                            }
+                        },
+                        legend: {
+                            display: true,
+                            position: 'top'
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const date = context[0].label;
+                                    return dateToQuarter(date) + ' (' + date + ')';
+                                },
+                                label: function(context) {
+                                    return context.dataset.label + ': ₹' + context.parsed.y.toFixed(2);
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: {
+                                display: true,
+                                text: 'Index',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return '₹' + value.toFixed(0);
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time Period',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 15,
+                                callback: function(value, index) {
+                                    const totalPoints = this.chart.data.labels.length;
+                                    const interval = Math.ceil(totalPoints / 15);
+                                    
+                                    if (index % interval === 0 || index === totalPoints - 1) {
+                                        const date = this.chart.data.labels[index];
+                                        return dateToQuarter(date);
+                                    }
+                                    return '';
+                                },
+                                maxRotation: 45,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        }
+                    },
+                    elements: {
+                        point: {
+                            radius: 0,
+                            hoverRadius: 5
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    }
+                }
+            };
+
+            // Create the moving averages chart
+            const maCtx = document.getElementById('movingAveragesChart').getContext('2d');
+            const movingAveragesChart = new Chart(maCtx, maConfig);
+        }
+
+        // Create moving averages chart
+        createMovingAveragesChart();
+        {% endif %}
+
+        {% if bm_data and bm_data.get('momentum_1M') and bm_data.get('momentum_3M') %}
+        // Momentum Chart
+        function createMomentumChart() {
+            console.log('Creating momentum chart...');
+            
+            // Get the dates from the existing moving averages data
+            const momentumDates = [
+                {% for date in bm_data.get('ma_20_dates', []) %}
+                    '{{ date }}'{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            // Extract momentum values as arrays
+            const momentum1M = [
+                {% for value in bm_data.get('momentum_1M', []) %}
+                    {{ value * 100 }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            const momentum3M = [
+                {% for value in bm_data.get('momentum_3M', []) %}
+                    {{ value * 100 }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+
+            console.log('Momentum dates length:', momentumDates.length);
+            console.log('Momentum 1M length:', momentum1M.length);
+            console.log('Momentum 3M length:', momentum3M.length);
+            console.log('Sample 1M values:', momentum1M.slice(0, 5));
+            console.log('Sample 3M values:', momentum3M.slice(0, 5));
+
+            // Function to convert date to quarter format
+            function dateToQuarter(dateString) {
+                const date = new Date(dateString);
+                const year = date.getFullYear();
+                const month = date.getMonth() + 1;
+                
+                let quarter;
+                if (month <= 3) quarter = 'Q1';
+                else if (month <= 6) quarter = 'Q2';
+                else if (month <= 9) quarter = 'Q3';
+                else quarter = 'Q4';
+                
+                return `${year} ${quarter}`;
+            }
+
+            const momentumData = {
+                labels: momentumDates,
+                datasets: [
+                    {
+                        label: '1M Momentum',
+                        data: momentum1M,
+                        borderColor: '#28a745',
+                        backgroundColor: 'rgba(40, 167, 69, 0.1)',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    },
+                    {
+                        label: '3M Momentum',
+                        data: momentum3M,
+                        borderColor: '#dc3545',
+                        backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    }
+                ]
+            };
+
+            const momentumConfig = {
+                type: 'line',
+                data: momentumData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Momentum Analysis (1M vs 3M Annualized Returns)',
+                            font: {
+                                size: 18
+                            }
+                        },
+                        legend: {
+                            display: true,
+                            position: 'top'
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const date = context[0].label;
+                                    return dateToQuarter(date) + ' (' + date + ')';
+                                },
+                                label: function(context) {
+                                    return context.dataset.label + ': ' + context.parsed.y.toFixed(2) + '%';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: {
+                                display: true,
+                                text: 'Annualized Return (%)',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toFixed(1) + '%';
+                                }
+                            },
+                            grid: {
+                                color: function(context) {
+                                    if (context.tick.value === 0) {
+                                        return '#000000'; // Black line at 0
+                                    }
+                                    return 'rgba(0, 0, 0, 0.1)';
+                                },
+                                lineWidth: function(context) {
+                                    if (context.tick.value === 0) {
+                                        return 2; // Thicker line at 0
+                                    }
+                                    return 1;
+                                }
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time Period',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 15,
+                                callback: function(value, index) {
+                                    const totalPoints = this.chart.data.labels.length;
+                                    const interval = Math.ceil(totalPoints / 15);
+                                    
+                                    if (index % interval === 0 || index === totalPoints - 1) {
+                                        const date = this.chart.data.labels[index];
+                                        return dateToQuarter(date);
+                                    }
+                                    return '';
+                                },
+                                maxRotation: 45,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        }
+                    },
+                    elements: {
+                        point: {
+                            radius: 0,
+                            hoverRadius: 5
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    }
+                }
+            };
+
+            // Create the momentum chart
+            const momentumCtx = document.getElementById('momentumChart').getContext('2d');
+            const momentumChart = new Chart(momentumCtx, momentumConfig);
+        }
+
+        // Create momentum chart
+        createMomentumChart();
+        {% endif %}
+
+        {% if bm_data and bm_data.get('ret') %}
+        // Returns Chart
+        function createReturnsChart() {
+            console.log('Creating returns chart...');
+            console.log('ret data:', {{ bm_data.get('ret') | tojson }});
+            
+            // Get the dates from the existing moving averages data
+            const returnsDates = [
+                {% for date in bm_data.get('ma_20_dates', []) %}
+                    '{{ date }}'{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+            
+            // Extract returns values
+            let returnsValues = [];
+            
+            {% if bm_data.get('ret') is iterable and bm_data.get('ret') is not string %}
+                // If ret is a list/array
+                returnsValues = [
+                    {% for value in bm_data.get('ret', []) %}
+                        {{ value * 100 if value is number else 0 }}{% if not loop.last %},{% endif %}
+                    {% endfor %}
+                ];
+                console.log('Returns extracted as array, length:', returnsValues.length);
+            {% else %}
+                // If ret is a single value, create array with same length as dates
+                const singleReturnValue = {{ bm_data.get('ret', 0) * 100 if bm_data.get('ret') is number else 0 }};
+                returnsValues = new Array(returnsDates.length).fill(singleReturnValue);
+                console.log('Returns extracted as single value:', singleReturnValue);
+            {% endif %}
+
+            // Get sigma values
+            const longAv = {{ bm_data.get('long_av', 0) }};
+            const sigmaUp = {{ bm_data.get('sigma_up', 0) }};
+            const sigmaDown = {{ bm_data.get('sigma_down', 0) }};
+            
+            // Create arrays for the sigma bounds (same length as dates)
+            const longAvLine = new Array(returnsDates.length).fill(longAv);
+            const sigmaUpLine = new Array(returnsDates.length).fill(sigmaUp);
+            const sigmaDownLine = new Array(returnsDates.length).fill(sigmaDown);
+
+            console.log('Returns dates length:', returnsDates.length);
+            console.log('Returns values length:', returnsValues.length);
+            console.log('Sample returns values:', returnsValues.slice(0, 10));
+            console.log('Long average:', longAv, 'Sigma up:', sigmaUp, 'Sigma down:', sigmaDown);
+
+            // Function to convert date to quarter format
+            function dateToQuarter(dateString) {
+                const date = new Date(dateString);
+                const year = date.getFullYear();
+                const month = date.getMonth() + 1;
+                
+                let quarter;
+                if (month <= 3) quarter = 'Q1';
+                else if (month <= 6) quarter = 'Q2';
+                else if (month <= 9) quarter = 'Q3';
+                else quarter = 'Q4';
+                
+                return `${year} ${quarter}`;
+            }
+
+            const returnsData = {
+                labels: returnsDates,
+                datasets: [
+                    {
+                        label: 'Sigma Range',
+                        data: sigmaUpLine,
+                        borderColor: 'transparent',
+                        backgroundColor: 'rgba(128, 128, 128, 0.2)',
+                        fill: '+1',
+                        pointRadius: 0,
+                        borderWidth: 0,
+                        order: 3
+                    },
+                    {
+                        label: 'Sigma Lower',
+                        data: sigmaDownLine,
+                        borderColor: 'rgba(128, 128, 128, 0.5)',
+                        backgroundColor: 'transparent',
+                        fill: false,
+                        pointRadius: 0,
+                        borderWidth: 1,
+                        borderDash: [5, 5],
+                        order: 2
+                    },
+                    {
+                        label: 'Long Average',
+                        data: longAvLine,
+                        borderColor: '#28a745',
+                        backgroundColor: 'transparent',
+                        fill: false,
+                        pointRadius: 0,
+                        borderWidth: 2,
+                        order: 1
+                    },
+                    {
+                        label: 'Returns (%)',
+                        data: returnsValues,
+                        borderColor: '#6f42c1',
+                        backgroundColor: 'transparent',
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        borderWidth: 2,
+                        order: 0
+                    }
+                ]
+            };
+
+            const returnsConfig = {
+                type: 'line',
+                data: returnsData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Benchmark Returns with Statistical Bounds',
+                            font: {
+                                size: 18
+                            }
+                        },
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                filter: function(item, chart) {
+                                    // Hide the 'Sigma Range' and 'Sigma Lower' from legend
+                                    return !['Sigma Range', 'Sigma Lower'].includes(item.text);
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const date = context[0].label;
+                                    return dateToQuarter(date) + ' (' + date + ')';
+                                },
+                                label: function(context) {
+                                    if (context.dataset.label === 'Returns (%)') {
+                                        return 'Returns: ' + context.parsed.y.toFixed(2) + '%';
+                                    } else if (context.dataset.label === 'Long Average') {
+                                        return 'Long Average: ' + context.parsed.y.toFixed(2) + '%';
+                                    }
+                                    return context.dataset.label + ': ' + context.parsed.y.toFixed(2) + '%';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: {
+                                display: true,
+                                text: 'Returns (%)',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toFixed(1) + '%';
+                                }
+                            },
+                            grid: {
+                                color: function(context) {
+                                    if (context.tick.value === 0) {
+                                        return '#000000'; // Black line at 0
+                                    } else if (Math.abs(context.tick.value - longAv) < 0.01) {
+                                        return '#28a745'; // Green line at long average
+                                    }
+                                    return 'rgba(111, 66, 193, 0.2)';
+                                },
+                                lineWidth: function(context) {
+                                    if (context.tick.value === 0 || Math.abs(context.tick.value - longAv) < 0.01) {
+                                        return 2; // Thicker line at 0 and long average
+                                    }
+                                    return 1;
+                                }
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time Period',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 15,
+                                callback: function(value, index) {
+                                    const totalPoints = this.chart.data.labels.length;
+                                    const interval = Math.ceil(totalPoints / 15);
+                                    
+                                    if (index % interval === 0 || index === totalPoints - 1) {
+                                        const date = this.chart.data.labels[index];
+                                        return dateToQuarter(date);
+                                    }
+                                    return '';
+                                },
+                                maxRotation: 45,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        }
+                    },
+                    elements: {
+                        point: {
+                            radius: 0,
+                            hoverRadius: 5
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    }
+                }
+            };
+
+            // Create the returns chart
+            const returnsCtx = document.getElementById('returnsChart').getContext('2d');
+            const returnsChart = new Chart(returnsCtx, returnsConfig);
+        }
+
+        // Create returns chart
+        createReturnsChart();
+        {% endif %}
+
+        {% if bm_drawdowns %}
+        // Drawdown Chart
+        function createDrawdownChart() {
+            // Function to convert date to quarter format
+            function dateToQuarter(dateString) {
+                const date = new Date(dateString);
+                const year = date.getFullYear();
+                const month = date.getMonth() + 1;
+                
+                let quarter;
+                if (month <= 3) quarter = 'Q1';
+                else if (month <= 6) quarter = 'Q2';
+                else if (month <= 9) quarter = 'Q3';
+                else quarter = 'Q4';
+                
+                return `${year} ${quarter}`;
+            }
+
+            const rawDates = [
+                {% for item in bm_drawdowns %}
+                    '{{ item.get("date", "") }}'{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+
+            const drawdownValues = [
+                {% for item in bm_drawdowns %}
+                    {{ item.get("drawdown", 0) * 100 }}{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ];
+
+            // Find max drawdown for annotation
+            const maxDrawdownValue = Math.min(...drawdownValues);
+            const maxDrawdownIndex = drawdownValues.indexOf(maxDrawdownValue);
+            const maxDrawdownDate = rawDates[maxDrawdownIndex];
+            const maxDrawdownQuarter = dateToQuarter(maxDrawdownDate);
+
+            console.log('Max Drawdown:', maxDrawdownValue, 'at', maxDrawdownDate);
+
+            const drawdownData = {
+                labels: rawDates,
+                datasets: [{
+                    label: 'Drawdown %',
+                    data: drawdownValues,
+                    borderColor: '#dc3545',
+                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                    fill: true,
+                    tension: 0.1,
+                    pointRadius: 0
+                }]
+            };
+
+            const drawdownConfig = {
+                type: 'line',
+                data: drawdownData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Benchmark Drawdown Over Time',
+                            font: {
+                                size: 18
+                            }
+                        },
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const date = context[0].label;
+                                    return dateToQuarter(date) + ' (' + date + ')';
+                                },
+                                label: function(context) {
+                                    return 'Drawdown: ' + context.parsed.y.toFixed(2) + '%';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: {
+                                display: true,
+                                text: 'Drawdown (%)',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toFixed(1) + '%';
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(128, 128, 128, 0.3)', // Grey grid
+                                lineWidth: 1
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time Period',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 20,
+                                callback: function(value, index) {
+                                    const totalPoints = this.chart.data.labels.length;
+                                    const interval = Math.ceil(totalPoints / 20);
+                                    
+                                    if (index % interval === 0 || index === totalPoints - 1) {
+                                        const date = this.chart.data.labels[index];
+                                        return dateToQuarter(date);
+                                    }
+                                    return '';
+                                },
+                                maxRotation: 45,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: true,
+                                color: 'rgba(128, 128, 128, 0.2)' // Grey grid
+                            }
+                        }
+                    },
+                    elements: {
+                        point: {
+                            radius: 0,
+                            hoverRadius: 5
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    },
+                    onHover: function(event, activeElements) {
+                        // This will be used for custom drawing
+                    }
+                }
+            };
+
+            const drawdownCtx = document.getElementById('drawdownChart').getContext('2d');
+            const drawdownChart = new Chart(drawdownCtx, drawdownConfig);
+
+            // Custom plugin to draw max drawdown annotation
+            const maxDrawdownPlugin = {
+                id: 'maxDrawdownAnnotation',
+                afterDatasetsDraw(chart) {
+                    if (chart.canvas.id !== 'drawdownChart') return; // prevents running on other charts
+                    const ctx = chart.ctx;
+                    const meta = chart.getDatasetMeta(0);
+                    const point = meta.data[maxDrawdownIndex];
+                    
+                    if (point) {
+                        // Draw a red circle at the max drawdown point
+                        ctx.save();
+                        ctx.fillStyle = '#dc3545';
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.arc(point.x, point.y, 6, 0, 2 * Math.PI);
+                        ctx.fill();
+                        ctx.stroke();
+                        
+                        // Draw the text annotation
+                        ctx.fillStyle = '#dc3545';
+                        ctx.font = 'bold 12px Arial';
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'middle';
+                        
+                        const text = `Max DD: ${maxDrawdownValue.toFixed(2)}%`;
+                        const textWidth = ctx.measureText(text).width;
+                        const textHeight = 16;
+                        
+                        // Position text to the right of the point, but adjust if too close to edge
+                        let textX = point.x + 12;
+                        let textY = point.y;
+                        
+                        // If text would go beyond chart area, position it to the left
+                        if (textX + textWidth > chart.chartArea.right) {
+                            textX = point.x - textWidth - 12;
+                            ctx.textAlign = 'right';
+                        }
+                        
+                        // If text would go beyond top/bottom, adjust vertically
+                        if (textY - textHeight/2 < chart.chartArea.top) {
+                            textY = chart.chartArea.top + textHeight/2;
+                        } else if (textY + textHeight/2 > chart.chartArea.bottom) {
+                            textY = chart.chartArea.bottom - textHeight/2;
+                        }
+                        
+                        // Draw background rectangle for text
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                        ctx.strokeStyle = '#dc3545';
+                        ctx.lineWidth = 1;
+                        const padding = 4;
+                        ctx.fillRect(textX - padding, textY - textHeight/2, textWidth + 2*padding, textHeight);
+                        ctx.strokeRect(textX - padding, textY - textHeight/2, textWidth + 2*padding, textHeight);
+                        
+                        // Draw the text
+                        ctx.fillStyle = '#dc3545';
+                        ctx.fillText(text, textX, textY);
+                        
+                        // Draw a line from the point to the text if text is repositioned
+                        if (Math.abs(textX - point.x) > 20 || Math.abs(textY - point.y) > 10) {
+                            ctx.strokeStyle = '#dc3545';
+                            ctx.lineWidth = 1;
+                            ctx.setLineDash([3, 3]);
+                            ctx.beginPath();
+                            ctx.moveTo(point.x, point.y);
+                            ctx.lineTo(textX - (textX > point.x ? padding : -padding), textY);
+                            ctx.stroke();
+                            ctx.setLineDash([]);
+                        }
+                        
+                        ctx.restore();
+                    }
+                }
+            };
+
+            // Register and add the plugin
+            Chart.register(maxDrawdownPlugin);
+            drawdownChart.options.plugins.maxDrawdownAnnotation = {};
+            drawdownChart.update();
+
+            // Add drawdown analysis info
+            const currentDrawdown = drawdownValues[drawdownValues.length - 1];
+            const avgDrawdown = drawdownValues.reduce((sum, dd) => sum + dd, 0) / drawdownValues.length;
+            
+            // Calculate recovery time (days since max drawdown)
+            const daysSinceMaxDD = drawdownValues.length - 1 - maxDrawdownIndex;
+            
+            let drawdownSignal = 'Normal';
+            let drawdownColor = 'text-success';
+            
+            if (currentDrawdown < maxDrawdownValue * 0.8) {
+                drawdownSignal = 'Severe';
+                drawdownColor = 'text-danger';
+            } else if (currentDrawdown < maxDrawdownValue * 0.5) {
+                drawdownSignal = 'High Risk';
+                drawdownColor = 'text-warning';
+            } else if (currentDrawdown > avgDrawdown) {
+                drawdownSignal = 'Below Average';
+                drawdownColor = 'text-info';
+            }
+
+            const drawdownInfoDiv = document.createElement('div');
+            drawdownInfoDiv.className = 'alert alert-light mt-3';
+            drawdownInfoDiv.innerHTML = `
+                <div class="row">
+                    <div class="col-md-2 text-center">
+                        <h6 class="text-primary mb-1">${currentDrawdown ? currentDrawdown.toFixed(2) : 'N/A'}%</h6>
+                        <small class="text-muted">Current Drawdown</small>
+                    </div>
+                    <div class="col-md-2 text-center">
+                        <h6 class="text-danger mb-1">${maxDrawdownValue ? maxDrawdownValue.toFixed(2) : 'N/A'}%</h6>
+                        <small class="text-muted">Max Drawdown</small>
+                    </div>
+                    <div class="col-md-2 text-center">
+                        <h6 class="text-info mb-1">${avgDrawdown ? avgDrawdown.toFixed(2) : 'N/A'}%</h6>
+                        <small class="text-muted">Avg Drawdown</small>
+                    </div>
+                    <div class="col-md-2 text-center">
+                        <h6 class="text-warning mb-1">${maxDrawdownQuarter}</h6>
+                        <small class="text-muted">Max DD Date</small>
+                    </div>
+                    <div class="col-md-2 text-center">
+                        <h6 class="text-secondary mb-1">${daysSinceMaxDD} days</h6>
+                        <small class="text-muted">Since Max DD</small>
+                    </div>
+                    <div class="col-md-2 text-center">
+                        <h6 class="${drawdownColor} mb-1">${drawdownSignal}</h6>
+                        <small class="text-muted">Risk Level</small>
+                    </div>
+                </div>
+            `;
+            
+            // Insert the drawdown info div
+            const drawdownCardBody = document.querySelector('#drawdownChart').closest('.card-body');
+            drawdownCardBody.appendChild(drawdownInfoDiv);
+        }
+
+        // Create drawdown chart
+        createDrawdownChart();
+        {% endif %}
+    });
+</script>
+
+<!-- Refresh Data JavaScript -->
+<script>
+    function refreshData() {
+        const refreshButton = document.getElementById('refreshButton');
+        const originalText = refreshButton.innerHTML;
+        
+        // Show loading state
+        refreshButton.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Loading...';
+        refreshButton.disabled = true;
+        
+        // Create a form and submit via POST to trigger refresh
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/macro';
+        form.style.display = 'none';
+        document.body.appendChild(form);
+        
+        // Submit the form to trigger refresh
+        form.submit();
+    }
+    
+    // Show refresh success message if data was just refreshed
+    {% if bm_data and bm_data.get('refreshed') %}
+    document.addEventListener('DOMContentLoaded', function() {
+        const alertDiv = document.createElement('div');
+        alertDiv.className = 'alert alert-success alert-dismissible fade show';
+        alertDiv.innerHTML = `
+            <i class="fas fa-check-circle me-2"></i>
+            Data refreshed successfully at {{ bm_data.get('refresh_time', '') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        
+        const container = document.querySelector('.container');
+        container.insertBefore(alertDiv, container.firstChild);
+        
+        setTimeout(() => {
+            if (alertDiv) {
+                alertDiv.remove();
+            }
+        }, 3000);
+    });
+    {% endif %}
+    
+    // Show error message if refresh failed
+    {% if bm_data and bm_data.get('error') %}
+    document.addEventListener('DOMContentLoaded', function() {
+        const alertDiv = document.createElement('div');
+        alertDiv.className = 'alert alert-danger alert-dismissible fade show';
+        alertDiv.innerHTML = `
+            <i class="fas fa-exclamation-triangle me-2"></i>
+            Error refreshing data: {{ bm_data.get('error_message', 'Unknown error') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        
+        const container = document.querySelector('.container');
+        container.insertBefore(alertDiv, container.firstChild);
+    });
+    {% endif %}
+    
+    // Add keyboard shortcut (Ctrl+R or Cmd+R)
+    document.addEventListener('keydown', function(event) {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'r') {
+            event.preventDefault();
+            refreshData();
+        }
+    });
+</script>
+{% endblock %}
